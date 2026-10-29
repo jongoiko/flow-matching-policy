@@ -13,18 +13,18 @@ import gym_pusht  # noqa: F401
 import gymnasium as gym
 import imageio.v2 as imageio
 import numpy as np
+import robomimic.utils.env_utils as EnvUtils
+import robomimic.utils.file_utils as FileUtils
+import robomimic.utils.obs_utils as ObsUtils
 import torch
+from imitation.data import get_robomimic_obs_keys
 from imitation.data import Normalizer
-from imitation.data import ROBOMIMIC_OBS_KEYS
 from imitation.model import BasePolicyModel
 from imitation.rotation_conversions import matrix_to_axis_angle
 from imitation.rotation_conversions import rotation_6d_to_matrix
 from PIL import Image
 from tqdm import tqdm
 
-import robomimic.utils.env_utils as EnvUtils
-import robomimic.utils.file_utils as FileUtils
-import robomimic.utils.obs_utils as ObsUtils
 import wandb
 
 
@@ -205,9 +205,14 @@ def run_eval_pusht(
     return successes, rewards, videos
 
 
-def convert_rot6d_to_axis_angle(rot6d: np.ndarray) -> np.ndarray:
-    matrix = rotation_6d_to_matrix(torch.as_tensor(rot6d))
-    return matrix_to_axis_angle(matrix).detach().numpy()
+def convert_rot6d_to_axis_angle(actions: np.ndarray) -> np.ndarray:
+    num_arms = actions.shape[1] // 10
+    actions = actions.reshape(-1, num_arms, 10)
+    matrix = rotation_6d_to_matrix(torch.as_tensor(actions[..., 3:9]))
+    rot = matrix_to_axis_angle(matrix).detach().numpy()
+    return np.concatenate([actions[..., :3], rot, actions[..., 9:]], -1).reshape(
+        len(actions), -1
+    )
 
 
 def run_eval_robomimic(
@@ -233,6 +238,7 @@ def run_eval_robomimic(
     env_meta = FileUtils.get_env_metadata_from_dataset(dataset_path)
     env_meta["env_kwargs"]["controller_configs"]["control_delta"] = False
     horizon = 700 if env_meta["env_name"] in ["ToolHang", "TwoArmTransport"] else 400
+    obs_keys = get_robomimic_obs_keys(env_meta["env_name"] == "TwoArmTransport")
     env = EnvUtils.create_env_from_metadata(
         env_meta=env_meta,
         env_name=env_meta["env_name"],
@@ -247,7 +253,7 @@ def run_eval_robomimic(
         state_dict = env.get_state()
         # hack that is necessary for robosuite tasks for deterministic action playback
         obs = env.reset_to(state_dict)
-        obs = np.concat(tuple([obs[key] for key in ROBOMIMIC_OBS_KEYS]))
+        obs = np.concat(tuple([obs[key] for key in obs_keys]))
         obs_history = [obs]
         chunk_index = chunk_size
         action_chunk: np.ndarray | None = None
@@ -262,17 +268,11 @@ def run_eval_robomimic(
                     model, obs_history, normalizer, device, flow_num_steps
                 )
                 if rot_to_6d:
-                    pos, rot, gripper = (
-                        action_chunk[..., :3],
-                        action_chunk[..., 3:9],
-                        action_chunk[..., 9:],
-                    )
-                    rot = convert_rot6d_to_axis_angle(rot)
-                    action_chunk = np.hstack([pos, rot, gripper])
+                    action_chunk = convert_rot6d_to_axis_angle(action_chunk)
                 chunk_index = 0
             action = action_chunk[chunk_index]
             obs, reward, _, _ = env.step(action.astype(np.float32))
-            obs = np.concat(tuple([obs[key] for key in ROBOMIMIC_OBS_KEYS]))
+            obs = np.concat(tuple([obs[key] for key in obs_keys]))
             obs_history.append(obs)
             if save_video:
                 frame = env.render(

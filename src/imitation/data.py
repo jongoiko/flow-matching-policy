@@ -33,12 +33,24 @@ TASK_PATHS = {
 
 TASK_NAMES = list(TASK_PATHS.keys())
 
-ROBOMIMIC_OBS_KEYS = [
-    "object",
-    "robot0_eef_pos",
-    "robot0_eef_quat",
-    "robot0_gripper_qpos",
-]
+
+def get_robomimic_obs_keys(robomimic_transport: bool) -> list[str]:
+    obs_keys = [
+        "object",
+        "robot0_eef_pos",
+        "robot0_eef_quat",
+        "robot0_gripper_qpos",
+    ]
+    return (
+        obs_keys
+        if not robomimic_transport
+        else obs_keys
+        + [
+            "robot1_eef_pos",
+            "robot1_eef_quat",
+            "robot1_gripper_qpos",
+        ]
+    )
 
 
 class TqdmUpTo(tqdm):
@@ -122,13 +134,18 @@ def download_dataset(task_name: str, dataset_dir: Path) -> Path:
     return dataset_path
 
 
-def convert_axis_angle_to_rot6d(axis_angle: np.ndarray) -> np.ndarray:
-    matrix = axis_angle_to_matrix(torch.as_tensor(axis_angle))
-    return matrix_to_rotation_6d(matrix).detach().numpy()
+def convert_axis_angle_to_rot6d(actions: np.ndarray) -> np.ndarray:
+    num_arms = actions.shape[1] // 7
+    actions = actions.reshape(-1, num_arms, 7)
+    matrix = axis_angle_to_matrix(torch.as_tensor(actions[..., 3:6]))
+    rot = matrix_to_rotation_6d(matrix).detach().numpy()
+    return np.concatenate([actions[..., :3], rot, actions[..., 6:]], -1).reshape(
+        len(actions), -1
+    )
 
 
 def load_demonstrations(
-    path: Path, chunk_size: int, axis_angle_to_rot6d: bool = False
+    path: Path, task_name: str, chunk_size: int, axis_angle_to_rot6d: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     if path.suffix == ".zarr":
         root = zarr.open(path, mode="r")
@@ -141,6 +158,7 @@ def load_demonstrations(
     )
     states, actions, episode_ends = [], [], []
     pad_steps = chunk_size - 1
+    obs_keys = get_robomimic_obs_keys(task_name == "robomimic/transport")
     with h5py.File(path, "r") as f:
         for demo_idx in f["data"]:
             demo = f["data"][demo_idx]
@@ -148,13 +166,7 @@ def load_demonstrations(
             episode_ends.append(episode_end_step + pad_steps)
             ep_actions: np.ndarray = demo["actions"][:episode_end_step]
             if axis_angle_to_rot6d:
-                pos, rot, gripper = (
-                    ep_actions[..., :3],
-                    ep_actions[..., 3:6],
-                    ep_actions[..., 6:],
-                )
-                rot = convert_axis_angle_to_rot6d(rot)
-                ep_actions = np.hstack([pos, rot, gripper])
+                ep_actions = convert_axis_angle_to_rot6d(ep_actions)
             ep_actions = np.vstack(
                 [ep_actions, np.repeat(ep_actions[[-1]], pad_steps, axis=0)]
             )
@@ -163,7 +175,7 @@ def load_demonstrations(
                 tuple(
                     [
                         demo["obs"][key][:episode_end_step]  # type: ignore
-                        for key in ROBOMIMIC_OBS_KEYS
+                        for key in obs_keys
                     ]
                 )
             )  # type: ignore
