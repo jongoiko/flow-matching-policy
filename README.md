@@ -163,24 +163,26 @@ We use the same hyperparameters across tasks for simplicity.
 
 ## Action chunking with flow matching
 
-Instead of predicting a single action, the policy predicts a *chunk* of $H$ future actions (`--pred-chunk-size`) from the last $O$ observations $\mathbf{o}_t$ (`--obs-horizon`).
-Only the first $E \le H$ actions of the chunk are executed (`--exec-chunk-size`) before the policy is queried again, which allows temporally consistent behavior while still reacting to new observations.
+Instead of predicting a single action, the policy predicts a *chunk* of $`H`$ future actions (`--pred-chunk-size`) from the last $`O`$ observations $`\mathbf{o}_t`$ (`--obs-horizon`).
+Only the first $`E \le H`$ actions of the chunk are executed (`--exec-chunk-size`) before the policy is queried again, which allows temporally consistent behavior while still reacting to new observations.
 
-Let $\mathbf{A}_t \in \mathbb{R}^{H \times d_a}$ be a demonstrated action chunk and $\mathbf{A}_{t,0} \sim \mathcal{N}(0, I)$ be noise of the same shape.
-We sample a flow matching timestep $\tau \sim \mathcal{U}(0, 1)$ (with $\tau = 0$ being noise and $\tau = 1$ data) and define the interpolation $\mathbf{A}_{t,\tau} = \tau \mathbf{A}_t + (1 - \tau) \mathbf{A}_{t,0}$.
-We then train a network $v_\theta$ to predict the velocity that moves $\mathbf{A}_{t,\tau}$ toward $\mathbf{A}_t$, using the flow matching loss [[2]](#2)
+Let $`\mathbf{A}_t \in \mathbb{R}^{H \times d_a}`$ be a demonstrated action chunk and $`\mathbf{A}_{t,0} \sim \mathcal{N}(0, I)`$ be noise of the same shape.
+We sample a flow matching timestep $`\tau \sim \mathcal{U}(0, 1)`$ (with $`\tau = 0`$ being noise and $`\tau = 1`$ data) and define the interpolation $`\mathbf{A}_{t,\tau} = \tau \mathbf{A}_t + (1 - \tau) \mathbf{A}_{t,0}`$.
+We then train a network $`v_\theta`$ to predict the velocity that moves $`\mathbf{A}_{t,\tau}`$ toward $`\mathbf{A}_t`$, using the flow matching loss [[2]](#2)
 
 $$\mathcal{L}_{\text{FM}}(\theta) = \frac{1}{B} \sum_{j=1}^{B} \left\| v_\theta\big(\mathbf{o}_t^{(j)}, \mathbf{A}_{t,\tau}^{(j)}, \tau^{(j)}\big) - \big(\mathbf{A}_t^{(j)} - \mathbf{A}_{t,0}^{(j)}\big) \right\|_2^2.$$
 
-At inference time, we sample initial noise $\mathbf{A}_{t,0} \sim \mathcal{N}(0, I)$ and integrate the ODE
+At inference time, we sample initial noise $`\mathbf{A}_{t,0} \sim \mathcal{N}(0, I)`$ and integrate the ODE
+
 $$\frac{d\mathbf{A}_{t,\tau}}{d\tau} = v_\theta(\mathbf{o}_t, \mathbf{A}_{t,\tau}, \tau)$$
-from $\tau = 0$ to $\tau = 1$ using Euler integration:
+
+from $`\tau = 0`$ to $`\tau = 1`$ using Euler integration:
 
 $$\mathbf{A}_{t,\tau + \frac{1}{n}} = \mathbf{A}_{t,\tau} + \frac{1}{n} \cdot v_\theta(\mathbf{o}_t, \mathbf{A}_{t,\tau}, \tau),$$
 
-which is repeated $n$ times from $\tau = 0$ to $\tau = 1$ to obtain $\mathbf{A}_{t,1}$, where $n$ is the number of integration steps (`--policy.flow-num-steps`, 10 by default).
-$\mathbf{A}_{t,1} = \mathbf{A}_t$ is the final action chunk, of which the first $E$ actions are executed in open loop.
-Observations and actions are normalized to $[-1, 1]$ feature-wise using the dataset statistics.
+which is repeated $`n`$ times from $`\tau = 0`$ to $`\tau = 1`$ to obtain $`\mathbf{A}_{t,1}`$, where $`n`$ is the number of integration steps (`--policy.flow-num-steps`, 10 by default).
+$`\mathbf{A}_{t,1} = \mathbf{A}_t`$ is the final action chunk, of which the first $`E`$ actions are executed in open loop.
+Observations and actions are normalized to $`[-1, 1]`$ feature-wise using the dataset statistics.
 
 ## More trained policy rollouts
 
