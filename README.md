@@ -236,6 +236,7 @@ Observations and actions are normalized to $`[-1, 1]`$ feature-wise using the da
 
 ## Acknowledgements and references
 
+- Thanks to [Quentin Rouxel](https://leph.io/quentinrouxel/) for his advice on training flow matching policies for imitation learning.
 - [CS 185/285 at UC Berkeley](https://rail.eecs.berkeley.edu/deeprlcourse-sp26/), especially [Homework 1](https://rail.eecs.berkeley.edu/deeprlcourse-sp26/static/homeworks/hw1.pdf).
 - The 1D conditional UNet and the EMA implementation are adapted from the [Diffusion Policy codebase](https://github.com/real-stanford/diffusion_policy).
 - The rotation conversion code is adapted from [PyTorch3D](https://github.com/facebookresearch/pytorch3d).
